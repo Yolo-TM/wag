@@ -20,6 +20,22 @@
         default = wag;
       });
 
+      nixosModules.default = import ./nix/module.nix self;
+      nixosModules.wag = self.nixosModules.default;
+
+      checks.x86_64-linux =
+        let
+          run =
+            file:
+            nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest (
+              import file { module = self.nixosModules.default; }
+            );
+        in
+        {
+          vm = run ./nix/test.nix;
+          network = run ./nix/test-network.nix;
+        };
+
       overlays.default = final: _prev: {
         wag = final.callPackage ./nix/package.nix { };
       };

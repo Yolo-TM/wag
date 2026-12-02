@@ -25,6 +25,8 @@ var cmds = []commands.Command{
 	commands.VersionCmd(),
 
 	commands.ModifyConfig(),
+
+	commands.Apply(),
 }
 
 func help(full bool) {

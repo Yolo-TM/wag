@@ -68,6 +68,7 @@
         assert "Pebble" in issuer, issuer
 
     with subtest("the endpoint serves requests over https"):
-        server.succeed("curl -sf --max-time 5 --resolve wag.test:8080:127.0.0.1 https://wag.test:8080/reachability")
+        server.succeed("curl -sf https://acme.test:15000/roots/0 -o /tmp/root.pem")
+        server.succeed("curl -sf --max-time 5 --cacert /tmp/root.pem --resolve wag.test:8080:127.0.0.1 https://wag.test:8080/reachability")
   '';
 }

@@ -36,6 +36,11 @@
           network = run ./nix/test-network.nix { };
           network-totp = run ./nix/test-network.nix { method = "totp"; };
           network-iptables = run ./nix/test-network.nix { backend = "iptables"; };
+          tls = run ./nix/test-tls.nix { };
+          enrol = run ./nix/test-enrol.nix { };
+          oidc = run ./nix/test-oidc.nix { };
+          acme = run ./nix/test-acme.nix { inherit nixpkgs; };
+          backup = run ./nix/test-backup.nix { };
         };
 
       overlays.default = final: _prev: {

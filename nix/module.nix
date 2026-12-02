@@ -99,7 +99,14 @@ let
       Management = {
         Enabled = cfg.management.enable;
         ListenAddress = cfg.management.listenAddress;
-        Password.Enabled = true;
+        Password.Enabled = cfg.management.passwordLogin;
+      }
+      // lib.optionalAttrs cfg.management.oidc.enable {
+        OIDC = {
+          Enabled = true;
+          IssuerURL = cfg.management.oidc.issuerUrl;
+          ClientID = cfg.management.oidc.clientId;
+        };
       }
       // nonEmpty { Domain = cfg.management.domain; }
       // tlsConfig cfg.management.tls;
@@ -194,6 +201,17 @@ let
         cloudflareTokenFile = lib.mapNullable toString cfg.acme.cloudflareTokenFile;
       };
     }
+    // lib.optionalAttrs (cfg.webhooks != { }) {
+      webhooks = lib.mapAttrs (
+        _: w:
+        nonEmpty {
+          inherit (w) action asUsername asDeviceTag;
+          asRegistrationToken = w.asRegistrationToken;
+          asDeviceIp = w.asDeviceIp;
+          authHeaderFile = toString w.authHeaderFile;
+        }
+      ) cfg.webhooks;
+    }
     // lib.optionalAttrs (cfg.webadmins != { }) {
       webadmins = lib.mapAttrs (_: a: { initialPasswordFile = toString a.initialPasswordFile; }) cfg.webadmins;
     }
@@ -217,6 +235,10 @@ let
       args+=(--rawfile oidc ${lib.escapeShellArg (toString cfg.mfa.oidc.clientSecretFile)})
       filter+=' | .Webserver.Tunnel.OIDC.ClientSecret = ($oidc | rtrimstr("\n"))'
     ''}
+    ${lib.optionalString cfg.management.oidc.enable ''
+      args+=(--rawfile mgmt ${lib.escapeShellArg (toString cfg.management.oidc.clientSecretFile)})
+      filter+=' | .Webserver.Management.OIDC.ClientSecret = ($mgmt | rtrimstr("\n"))'
+    ''}
     ${lib.optionalString (cfg.acme.cloudflareTokenFile != null) ''
       args+=(--rawfile cf ${lib.escapeShellArg (toString cfg.acme.cloudflareTokenFile)})
       filter+=' | .Webserver.Acme.CloudflareDNSToken = ($cf | rtrimstr("\n"))'
@@ -238,6 +260,60 @@ let
 
     echo "wag control socket did not come up" >&2
     exit 1
+  '';
+
+  backupScript = pkgs.writeShellScript "wag-backup" ''
+    set -euo pipefail
+    umask 077
+    export PATH=${
+      lib.makeBinPath [
+        pkgs.coreutils
+        pkgs.gnutar
+        pkgs.zstd
+        pkgs.systemd
+        pkgs.findutils
+      ]
+    }
+
+    mkdir -p ${lib.escapeShellArg cfg.backup.directory}
+    archive=${lib.escapeShellArg cfg.backup.directory}/wag-$(date +%Y%m%dT%H%M%S).tar.zst
+
+    wasActive=false
+    if systemctl is-active --quiet wag.service; then wasActive=true; fi
+    restart() {
+      if [ "$wasActive" = true ]; then systemctl start wag.service wag-apply.service; fi
+    }
+    trap restart EXIT
+
+    systemctl stop wag-apply.service wag.service
+    tar -C /var/lib -c wag | zstd -q -o "$archive.partial"
+    mv "$archive.partial" "$archive"
+
+    ls -1 ${lib.escapeShellArg cfg.backup.directory}/wag-*.tar.zst | sort -r | tail -n +${toString (cfg.backup.keep + 1)} | xargs -r rm --
+  '';
+
+  restoreScript = pkgs.writeShellScriptBin "wag-restore" ''
+    set -euo pipefail
+    export PATH=${
+      lib.makeBinPath [
+        pkgs.coreutils
+        pkgs.gnutar
+        pkgs.zstd
+        pkgs.systemd
+      ]
+    }
+
+    if [ $# -ne 1 ] || [ ! -f "$1" ]; then
+      echo "usage: wag-restore <archive from ${cfg.backup.directory}>" >&2
+      exit 1
+    fi
+
+    systemctl stop wag-apply.service wag.service
+    previous=/var/lib/wag.before-restore.$(date +%Y%m%dT%H%M%S)
+    mv /var/lib/wag "$previous"
+    zstd -dc "$1" | tar -C /var/lib -x
+    systemctl start wag.service wag-apply.service
+    echo "restored $1, the previous state is kept in $previous"
   '';
 
   wgIf = cfg.wireguard.interface;
@@ -488,6 +564,26 @@ in
         default = "";
       };
       tls = tlsOptions "TLS on the management interface";
+      passwordLogin = mkOption {
+        type = types.bool;
+        default = true;
+        description = "Allow administrators to log in with a password.";
+      };
+      oidc = {
+        enable = mkEnableOption "single sign-on for the management interface";
+        issuerUrl = mkOption {
+          type = types.str;
+          default = "";
+        };
+        clientId = mkOption {
+          type = types.str;
+          default = "";
+        };
+        clientSecretFile = mkOption {
+          type = types.nullOr types.path;
+          default = null;
+        };
+      };
     };
 
     mfa = {
@@ -686,6 +782,67 @@ in
       description = "Local management interface administrators.";
     };
 
+    backup = {
+      enable = mkEnableOption ''
+        scheduled backups of wag's state, which holds every user's MFA enrolment. Wag is
+        stopped for a few seconds while it is archived, because its embedded database is
+        only consistent then. Restore with `wag-restore <archive>`'';
+      directory = mkOption {
+        type = types.path;
+        default = "/var/backup/wag";
+        description = "Where the archives are written. They contain secrets, so keep this on trusted storage.";
+      };
+      schedule = mkOption {
+        type = types.str;
+        default = "daily";
+        description = "systemd calendar expression.";
+      };
+      keep = mkOption {
+        type = types.ints.positive;
+        default = 7;
+        description = "Number of archives to keep.";
+      };
+    };
+
+    webhooks = mkOption {
+      type = types.attrsOf (
+        types.submodule {
+          options = {
+            action = mkOption {
+              type = types.enum [
+                "create_token"
+                "delete_device"
+                "delete_user"
+              ];
+            };
+            authHeaderFile = mkOption {
+              type = types.path;
+              description = "File with the 32 character secret callers send to authenticate. A changed secret is only picked up when the webhook is otherwise changed.";
+            };
+            asUsername = mkOption {
+              type = types.str;
+              default = "";
+              description = "JSON attribute holding the username.";
+            };
+            asDeviceTag = mkOption {
+              type = types.str;
+              default = "";
+            };
+            asRegistrationToken = mkOption {
+              type = types.str;
+              default = "";
+            };
+            asDeviceIp = mkOption {
+              type = types.str;
+              default = "";
+            };
+          };
+        }
+      );
+      default = { };
+      description = "Webhooks, keyed by their id.";
+    };
+
     extraSettings = mkOption {
       type = json.type;
       default = { };
@@ -712,6 +869,20 @@ in
         message = "The pam method is enabled but services.wag.mfa.pam.service is empty.";
       }
       {
+        assertion =
+          !cfg.management.oidc.enable
+          || (
+            cfg.management.oidc.issuerUrl != ""
+            && cfg.management.oidc.clientId != ""
+            && cfg.management.oidc.clientSecretFile != null
+          );
+        message = "services.wag.management.oidc needs issuerUrl, clientId and clientSecretFile.";
+      }
+      {
+        assertion = !cfg.management.enable || cfg.management.passwordLogin || cfg.management.oidc.enable;
+        message = "The management interface needs password login or OIDC enabled.";
+      }
+      {
         assertion = lib.all (g: lib.all (m: cfg.users ? ${m}) g.members) (lib.attrValues cfg.groups);
         message = "A member of a services.wag.groups entry is not declared in services.wag.users.";
       }
@@ -721,7 +892,7 @@ in
 
     environment.etc."wag/state.json".source = desiredState;
 
-    environment.systemPackages = [ cfg.package ];
+    environment.systemPackages = [ cfg.package ] ++ lib.optional cfg.backup.enable restoreScript;
     environment.variables.WAG_SOCKET = socket;
 
     boot.kernel.sysctl = {
@@ -814,6 +985,23 @@ in
         ];
         DeviceAllow = [ "/dev/net/tun rw" ];
         DevicePolicy = "closed";
+      };
+    };
+
+    systemd.services.wag-backup = mkIf cfg.backup.enable {
+      description = "Back up the wag state";
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = backupScript;
+      };
+    };
+
+    systemd.timers.wag-backup = mkIf cfg.backup.enable {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = cfg.backup.schedule;
+        Persistent = true;
+        RandomizedDelaySec = "10m";
       };
     };
 

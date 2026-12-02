@@ -8,6 +8,7 @@
       imports = [ module ];
 
       environment.etc."wag-admin-password".text = "correct horse battery staple";
+      environment.etc."wag-webhook".text = "0123456789abcdef0123456789abcdef";
 
       specialisation.changed.configuration.services.wag = {
         public.listenAddress = lib.mkForce "127.0.0.1:8090";
@@ -37,6 +38,11 @@
           "group:admins".mfa = [ "10.0.0.0/24" ];
         };
         webadmins.root.initialPasswordFile = "/etc/wag-admin-password";
+        webhooks.deploy = {
+          action = "create_token";
+          authHeaderFile = "/etc/wag-webhook";
+          asUsername = "user";
+        };
       };
     };
 
@@ -76,6 +82,10 @@
         server.succeed("nft list chain inet nixos-fw input-allow")
         server.fail("nft list chain inet nixos-fw input-allow | grep -E '^\s*tcp dport (80|8080|8081)'")
         server.succeed("ss -H -lun 'sport = :51820' | grep -q .")
+
+    with subtest("declared webhooks exist"):
+        server.succeed("curl -sf --unix-socket /run/wag/wag.sock http://unix/webhooks | grep -q deploy")
+        server.fail("grep -q 0123456789abcdef /etc/wag/state.json")
 
     with subtest("apply refuses to delete every user"):
         server.succeed("echo '{\"mode\":\"authoritative\",\"users\":{}}' > /tmp/empty.json")

@@ -41,6 +41,7 @@
           oidc = run ./nix/test-oidc.nix { };
           acme = run ./nix/test-acme.nix { inherit nixpkgs; };
           backup = run ./nix/test-backup.nix { };
+          ipv6 = run ./nix/test-ipv6.nix { };
         };
 
       overlays.default = final: _prev: {

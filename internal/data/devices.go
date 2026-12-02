@@ -388,11 +388,21 @@ func (d *database) GetAllDevicesAsMap() (devices map[string]Device, err error) {
 	return devices, nil
 }
 
-func (d *database) AddDevice(username, publickey, staticIp, tag string) (Device, error) {
+func (d *database) AddDevice(username, publickey, staticIp, tag, presharedKey string) (Device, error) {
 
-	preshared_key, err := wgtypes.GenerateKey()
-	if err != nil {
-		return Device{}, err
+	var err error
+	switch presharedKey {
+	case "":
+		var generated wgtypes.Key
+		if generated, err = wgtypes.GenerateKey(); err != nil {
+			return Device{}, err
+		}
+		presharedKey = generated.String()
+	case "unset":
+	default:
+		if _, err = wgtypes.ParseKey(presharedKey); err != nil {
+			return Device{}, fmt.Errorf("invalid preshared key: %w", err)
+		}
 	}
 
 	if len(tag) > 100 {
@@ -411,7 +421,7 @@ func (d *database) AddDevice(username, publickey, staticIp, tag string) (Device,
 		Address:      address,
 		Publickey:    publickey,
 		Username:     username,
-		PresharedKey: preshared_key.String(),
+		PresharedKey: presharedKey,
 		Tag:          tag,
 	}
 

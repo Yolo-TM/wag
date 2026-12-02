@@ -32,6 +32,8 @@ type CreateDeviceDTO struct {
 	Publickey string `json:"public_key"`
 	StaticIp  string `json:"ip"`
 	Tag       string `json:"tag"`
+
+	PresharedKey string `json:"preshared_key"`
 }
 
 type MemberInfo struct {

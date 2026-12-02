@@ -62,7 +62,7 @@ func (u *user) GetDevicePresharedKey(address string) (presharedKey string, err e
 
 func (u *user) AddDevice(publickey wgtypes.Key, staticIp, tag string) (device data.Device, err error) {
 
-	return u.db.AddDevice(u.Username, publickey.String(), staticIp, tag)
+	return u.db.AddDevice(u.Username, publickey.String(), staticIp, tag, "")
 }
 
 func (u *user) DeleteDevice(address string) (err error) {

@@ -153,7 +153,7 @@ func (wsg *WagControlSocketServer) addDevice(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	device, err := wsg.db.AddDevice(input.Username, input.Publickey, input.StaticIp, input.Tag)
+	device, err := wsg.db.AddDevice(input.Username, input.Publickey, input.StaticIp, input.Tag, input.PresharedKey)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

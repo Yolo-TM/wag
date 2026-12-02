@@ -16,7 +16,7 @@ type DeviceReader interface {
 }
 
 type DeviceWriter interface {
-	AddDevice(username, publickey, staticIp, tag string) (data.Device, error)
+	AddDevice(username, publickey, staticIp, tag, presharedKey string) (data.Device, error)
 
 	DeleteDevice(id string) error
 	DeleteDevices(username string) error

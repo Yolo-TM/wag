@@ -736,7 +736,7 @@ in
       );
     };
 
-    networking.firewall.interfaces.${wgIf} = mkIf (cfg.firewall.backend == "nftables") {
+    networking.firewall.interfaces.${wgIf} = mkIf (cfg.firewall.backend != "none") {
       allowedTCPPorts = lib.optionals (cfg.numberProxies == 0) [
         cfg.tunnel.port
         80

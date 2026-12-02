@@ -26,14 +26,16 @@
       checks.x86_64-linux =
         let
           run =
-            file:
+            file: args:
             nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest (
-              import file { module = self.nixosModules.default; }
+              import file ({ module = self.nixosModules.default; } // args)
             );
         in
         {
-          vm = run ./nix/test.nix;
-          network = run ./nix/test-network.nix;
+          vm = run ./nix/test.nix { };
+          network = run ./nix/test-network.nix { };
+          network-totp = run ./nix/test-network.nix { method = "totp"; };
+          network-iptables = run ./nix/test-network.nix { backend = "iptables"; };
         };
 
       overlays.default = final: _prev: {

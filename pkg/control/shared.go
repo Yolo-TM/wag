@@ -1,5 +1,7 @@
 package control
 
+import "os"
+
 type RegistrationResult struct {
 	Token      string
 	Username   string
@@ -62,4 +64,9 @@ type TempWebhookResponseDTO struct {
 	Auth string
 }
 
-const DefaultWagSocket = "/tmp/wag.sock"
+var DefaultWagSocket = func() string {
+	if s := os.Getenv("WAG_SOCKET"); s != "" {
+		return s
+	}
+	return "/tmp/wag.sock"
+}()
